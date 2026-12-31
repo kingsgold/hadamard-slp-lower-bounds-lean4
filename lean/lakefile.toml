@@ -1,0 +1,81 @@
+name = "hadamard_slp_bounds"
+version = "1.0.0"
+defaultTargets = [
+  "Core",
+  "Transpose",
+  "H20Capacity",
+  "H20ScatteredPrices",
+  "H20Scattered",
+  "H20SameColPrices",
+  "H20SameCol",
+  "H20SingleCellPrices",
+  "H20SingleCellTableA",
+  "H20SingleCellTableB",
+  "H20SingleCell",
+  "H20Unrestricted",
+  "H28Prices",
+  "H28Universal",
+  "H36Prices",
+  "H36Universal",
+  "ProofAudit",
+  "Compact",
+  "Packing"
+]
+moreLeanArgs = ["-j1", "-M1500"]
+
+[[lean_lib]]
+name = "Core"
+
+[[lean_lib]]
+name = "Transpose"
+
+[[lean_lib]]
+name = "H20Capacity"
+
+[[lean_lib]]
+name = "H20ScatteredPrices"
+
+[[lean_lib]]
+name = "H20Scattered"
+
+[[lean_lib]]
+name = "H20SameColPrices"
+
+[[lean_lib]]
+name = "H20SameCol"
+
+[[lean_lib]]
+name = "H20SingleCellPrices"
+
+[[lean_lib]]
+name = "H20SingleCellTableA"
+
+[[lean_lib]]
+name = "H20SingleCellTableB"
+
+[[lean_lib]]
+name = "H20SingleCell"
+
+[[lean_lib]]
+name = "H20Unrestricted"
+
+[[lean_lib]]
+name = "H28Prices"
+
+[[lean_lib]]
+name = "H28Universal"
+
+[[lean_lib]]
+name = "H36Prices"
+
+[[lean_lib]]
+name = "H36Universal"
+
+[[lean_lib]]
+name = "ProofAudit"
+
+[[lean_lib]]
+name = "Compact"
+
+[[lean_lib]]
+name = "Packing"

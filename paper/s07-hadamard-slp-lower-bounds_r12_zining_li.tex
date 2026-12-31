@@ -1,0 +1,351 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdfauthor={Zining Li},
+  pdftitle={Machine-Checked Straight-Line Program Lower Bounds for Non-Power-of-Two Hadamard Matrices of Orders 20, 28, and 36}}
+\setlength{\emergencystretch}{2.5em}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{Machine-Checked Straight-Line Program Lower Bounds for Non-Power-of-Two Hadamard Matrices of Orders 20, 28, and 36}
+
+\author{Zining Li\\Independent Researcher}
+\date{December 31, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\begingroup\emergencystretch=3em\sloppy
+We prove and verify exact binary addition/subtraction straight-line program (SLP) lower bounds for non-power-of-two Hadamard matrices of orders $20$, $28$, and $36$ under unbounded fan-out with no free shifts or scalar multiplications. Working directly from raw straight-line circuits \texttt{Built v g} in sixteen pure-\texttt{Init} Lean~4.36.0 modules (zero Mathlib, zero \texttt{sorry}, zero \texttt{native\_decide}), we prove formal gate-preserving circuit transposition (\texttt{S07.\allowbreak transposeProgram}), an unrestricted order-20 lower bound of $100$ gates for every Hadamard matrix with total cancellation pairs $E \le 2$ (\texttt{H20.\allowbreak integer100\_unrestricted}), the necessity of $E \ge 3$ for any circuit with $g \le 99$ gates (\texttt{H20.\allowbreak necessary99\_unrestricted}), a lower bound of $101$ gates whenever all cancellations of arbitrary multiplicity $m \ge 1$ concentrate in a single matrix entry (\texttt{H20SingleCell.\allowbreak singleCell101}), and topology-free universal bounds of $157$ gates for order $28$ (\texttt{H28.\allowbreak integer157}) and $213$ gates for order $36$ (\texttt{H36.\allowbreak integer213}) at $E \le 1$. Extending the order-20 analysis by hand reduction and eleven exact integer dual certificates (supported by a modular Lean~4.36.0 ledger \texttt{Compact.lean} for scattered errors) raises the cancellation barrier to $E \le 3$: every order-20 Hadamard circuit with at most $99$ gates requires $E \ge 4$ cancellation pairs (at least $408$ expansion leaves). Within the full two-sided butterfly pairing model (arbitrary perfect matchings at both ends, cancellation-free middle layer, no bypass), dual C++17 and Python enumerations cover all $21$ feasible pairings for Dao $H_{28}$ and all $2907$ pairings for Paley~II $H_{36}$; combining symmetry transport with two Lean-checked packing certificates (\texttt{Packing.lean}) proves lower bounds of $178$ gates (depth-5: $180$) for Dao $H_{28}$ and $248$ gates for Paley~II $H_{36}$, matching explicit constructive baselines of $100$, $178$, $180$, and $248$ gates. All $19$ Lean files ($247$ theorems, $236$ axiom checks) pass \texttt{leanchecker -v}, and $37$ destructive negative controls confirm clean rejection. General order-20 optimality under arbitrary cancellations ($E \ge 4$), strict upper-bound improvements, and closing the universal gaps $157 \to 178$ and $213 \to 248$ remain open.\par\endgroup
+\end{abstract}
+
+\section{Introduction}
+
+Hadamard matrices of order $n$ satisfy $H \in \{\pm 1\}^{n \times n}$ and $H H^{\top} = n I_n$ \cite{sylvester1867,paley1933,williamson1944,hedayat1978,horadam2007}. Power-of-two Walsh-Hadamard transforms admit butterfly factorizations of size $O(n \log n)$ \cite{fino1976,alman2022wht}, and classical circuit lower bounds link linear-transform complexity to determinant, rigidity, and graph-theoretic properties \cite{morgenstern1973,valiant1977,burgisser1997}. Non-power-of-two orders such as $12$, $20$, $28$, and $36$ resist recursive power-of-two splitting \cite{carl1971,webb1971}. They also appear directly in modern structured linear layers and low-bit quantization kernels \cite{dao2022monarch,tseng2024quip,ashkboos2024quarot,agarwal2024hadacore,xu2025butterflyquant}, where small rational transforms feed tensor-core pipelines.
+
+We study exact binary addition/subtraction straight-line programs (SLPs) computing $y = H x$ over $\mathbb{Z}$ with no division, no scalar multiplication, and no free negation or bit shift. Each gate computes either $w_a + w_b$ or $w_a - w_b$ from earlier wires at unit cost $1$. Fan-out is free, and computing $x + x$ costs $1$ gate. Outputs must match the exact signed rows of $H$ without row negation or rescaling (unlike XOR/linear-code heuristics that permit implicit scaling \cite{paar1997}).
+
+Unfolding each output wire $y_i$ into a binary expression tree over input variables $x_0, \dots, x_{n-1}$ counts every path with its accumulated sign. Let $e_{ij} \ge 0$ denote the number of paths from input $x_j$ to output $y_i$ whose sign opposes $H_{ij}$. Correctness forces exactly $1 + e_{ij}$ matching-sign paths and $1 + 2 e_{ij}$ total paths for entry $(i, j)$. We call
+\begin{equation}
+  E = \sum_{i=0}^{n-1} \sum_{j=0}^{n-1} e_{ij}
+\end{equation}
+the total cancellation-pair count of the circuit. Notice that a single physical gate can induce multiple cancellation pairs when reused across outputs, so $E$ measures signed path redundancy rather than gate count.
+
+Our results fall into three distinct tiers of formal rigor, documented explicitly in Section~\ref{sec:boundaries}:
+\begin{enumerate}
+  \item \textbf{End-to-end pure-\texttt{Init} Lean~4.36.0 proofs} \cite{demoura2021lean4} starting directly from raw circuits \texttt{Built v g}: formal gate-preserving transposition, unrestricted $H_{20}$ ($E \le 2 \implies g \ge 100$ and $g \le 99 \implies E \ge 3$), single-cell $H_{20}$ ($m \ge 1 \implies g \ge 101$), and topology-free universal bounds $H_{28}$ ($E \le 1 \implies g \ge 157$) and $H_{36}$ ($E \le 1 \implies g \ge 213$).
+  \item \textbf{Extended order-20 bound through $E \le 3$}: complete classification of all $219$ error multisets on a $3 \times 3$ grid into $11$ canonical classes, verified by exact integer dual certificates, $43$ gate-by-gate telescoping traces on real circuits, and a modular Lean ledger (\texttt{Compact.lean}) covering scattered errors through $E \le 3$.
+  \item \textbf{Full two-sided butterfly pairing bounds}: complete dual C++17 and Python enumeration over all $21$ feasible pairings of Dao $H_{28}$ and all $2907$ feasible pairings of Paley~II $H_{36}$, symmetry transport, dual rectangle catalogs, and two Lean-checked packing certificates (\texttt{Packing.lean}) proving $H_{28} \ge 178$ (depth-5: $180$) and $H_{36} \ge 248$.
+\end{enumerate}
+
+\section{End-to-End Lean~4.36.0 Bounds from Raw Circuits}
+
+\subsection{Circuit Semantics, Transposition, and Capacity Bounds}
+
+In \texttt{Core.lean}, a straight-line circuit of $g$ binary gates over $n$ inputs is represented inductively by \texttt{Built v g}. Every wire carries its exact signed expansion tree over inputs, so the verifier extracts the exact path-sign counts directly from the circuit syntax without an external hand reduction.
+
+\begin{theorem}[Formal Circuit Transposition, \texttt{S07.transposeProgram}]\label{thm:transpose}
+Given any valid binary add/sub circuit computing $y = H x$ in $g$ gates with output wires $v$, there exists a valid binary add/sub circuit computing $y = H^{\top} x$ in at most $g$ gates whose transposed path multiplicities preserve every cancellation pair $e_{ij} \mapsto e_{ji}$.
+\end{theorem}
+
+The module \texttt{Transpose.lean} proves Theorem~\ref{thm:transpose} by stripping dead gates, reversing wire dependencies, and aggregating each wire's $d$ outgoing uses with a tree of $d - 1$ binary gates. Since $g$ live gates produce $2g + n$ uses across $g + n$ live addresses (inputs and gates), the transposed gate count equals $(2g + n) - (g + n) = g$. Formal transposition lets us prove same-column cancellation lower bounds once and deduce same-row bounds immediately.
+
+Call a submatrix \emph{clean} if row and column sign flips turn every entry positive. Orthogonality bounds the height $C_n(w)$ of any clean submatrix of width $w$ inside an order-$n$ Hadamard matrix:
+\begin{itemize}
+  \item For $n = 20$ (\texttt{H20Capacity.lean}): forbidden clean rectangles are $11 \times 2$, $6 \times 3$, $5 \times 4$, and their transposes.
+  \item For $n = 28$ (\texttt{H28Universal.lean}): forbidden clean rectangles are $15 \times 2$, $8 \times 3$, $7 \times 4$, $5 \times 5$, and their transposes.
+  \item For $n = 36$ (\texttt{H36Universal.lean}): forbidden clean rectangles are $19 \times 2$, $10 \times 3$, $9 \times 4$, $7 \times 5$, and their transposes.
+\end{itemize}
+These bounds depend only on $H H^{\top} = n I_n$ and apply uniformly to every Hadamard matrix of order $n$, regardless of equivalence class.
+
+\subsection{Local Price-Table Method and Certified Theorems}
+
+For each wire visited backward from the $n$ outputs, demand lists accumulate its row-side uses $Y$ and input-side leaves $X$. Merging two demands on the same wire concatenates $Y$ (free), while stepping across a gate splits $X$ into two parent wires (charging one gate unit $L > 0$). An admissible integer price table assigns a nonnegative integer $P(s)$ to each abstract state $s$ such that: (i) leaf states of width $1$ have price $0$; (ii) every feasible merge $x + y \to z$ satisfies $P(x) + P(y) \le P(z)$; and (iii) every feasible split $z \to x, y$ satisfies $P(z) \le L + P(x) + P(y)$. Summing over all output roots yields $\sum_i P(\mathrm{root}_i) \le L g$, so $g \ge \lceil \sum_i P(\mathrm{root}_i) / L \rceil$.
+
+Table~\ref{tab:e2e-tables} summarizes all six bit-packed price tables formalized inside \texttt{lean/*Prices.lean} and checked end-to-end against raw circuits \texttt{Built v g}.
+
+\begin{table}[t]
+\centering
+\caption{Exact parameters of the six end-to-end pure-\texttt{Init} Lean~4.36.0 price tables verified against raw circuits \texttt{Built v g}.}
+\label{tab:e2e-tables}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrl@{}}
+\toprule
+Table & States & Splits & Merges & Unit $L$ & Clean Root & Dirty Root & Bound \\
+\midrule
+\texttt{h20\_scattered} & 154 & 1256 & 563 & 60 & 300 & 283 & $g \ge 100$ ($E \le 2$) \\
+\texttt{h20\_samecol} & 271 & 6045 & 618 & 12 & 60 & 57 & $g \ge 100$ ($E \le 2$) \\
+\texttt{h20\_singlecell\_A} & 189 & 7691 & 326 & 24 & 120 & 120 & $g \ge 101$ ($m \ge 1$, +pure) \\
+\texttt{h20\_singlecell\_B} & 189 & 7007 & 326 & 12 & 60 & 63 & $g \ge 101$ ($m \ge 1$, no pure) \\
+\texttt{h28\_e1} & 173 & 1826 & 521 & 240 & 1344 & 1312 & $g \ge 157$ ($E \le 1$) \\
+\texttt{h36\_e1} & 238 & 3024 & 915 & 360 & 2124 & 2120 & $g \ge 213$ ($E \le 1$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Combining the scattered, same-column, transposed same-row, and single-cell cases yields our main end-to-end theorems:
+\begin{itemize}
+\begingroup\emergencystretch=3em\sloppy
+  \item \textbf{\texttt{H20.\allowbreak integer100\_unrestricted}}: Every binary add/sub SLP computing any order-20 Hadamard matrix with $E \le 2$ uses at least $100$ gates.
+  \item \textbf{\texttt{H20.\allowbreak necessary99\_unrestricted}}: Every binary add/sub SLP computing any order-20 Hadamard matrix in $g \le 99$ gates must satisfy $E \ge 3$.
+  \item \textbf{\texttt{H20SingleCell.\allowbreak singleCell101}}: Every binary add/sub SLP computing any order-20 Hadamard matrix whose cancellations all lie in a single cell $(i_0, j_0)$ with arbitrary multiplicity $m \ge 1$ uses at least $101$ gates. The proof splits on whether a physical gate creates a pure cancellation copy (Table~A: total root price $2400$ plus one pure gate unit $24$ exceeds $100 \times 24$) or not (Table~B: total root price $1203 > 100 \times 12$).
+  \item \textbf{\texttt{H28.integer157}}: Every binary add/sub SLP computing any order-28 Hadamard matrix with $E \le 1$ uses at least $157$ gates (topology-free).
+  \item \textbf{\texttt{H36.integer213}}: Every binary add/sub SLP computing any order-36 Hadamard matrix with $E \le 1$ uses at least $213$ gates (topology-free).\par\endgroup
+\end{itemize}
+Independent pure-Python code (\texttt{e2e\_verifier.py}) parses the bit-packed constants directly from the Lean source files, matches \texttt{data/e2e\_prices.json}, and rechecks every state domain, merge, split, and root inequality.
+
+\section{Order-20 Hadamard Lower Bound Through \texorpdfstring{$E \le 3$}{E <= 3}}
+
+To push the order-20 barrier past $E = 2$, we classify all cancellation multisets with $1 \le E \le 3$. After stripping zero rows and zero columns, every such error matrix fits inside a $3 \times 3$ grid. Enumerating all multisets of size $1$, $2$, and $3$ on $9$ cells produces $9 + 45 + 165 = 219$ configurations. Quotienting by independent row permutations, column permutations, and matrix transposition yields exactly $11$ canonical orbit classes.
+
+Nine classes and the scattered family are certified by 6-tuple path-rectangle dual tables recording $(k, w, i, j, t, b)$: demand row count $k$, input width $w$, exceptional-row count $i$, exceptional-column count $j$, visits to nonzero error cells $t$, and opposing-sign paths $b$. Two classes with three distinct error cells (\texttt{star} and \texttt{corner}) require a finer representation tracking per-index multiplicities and per-cell opposing-sign indicator bits. The modular Lean file \texttt{Compact.lean} checks the scattered-error ledger rules through $E \le 3$ (\texttt{Compact.scattered100}, giving total $45225 > 99 \times 456 = 45144$). Table~\ref{tab:h20-e3} reports exact integer dual certificates for all $11$ classes.
+
+\begin{table}[t]
+\centering
+\caption{Exact integer dual certificates for all $11$ canonical order-20 cancellation classes with $1 \le E \le 3$ (paper reduction plus exact Python verification; \texttt{Compact.lean} formalizes the scattered ledger). Rows show orbit representative with \texttt{/} separating matrix rows.}
+\label{tab:h20-e3}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rllrr@{}}
+\toprule
+$E$ & Class & Representative & Total / Unit $L$ & Lower Bound $\lceil \cdot \rceil$ \\
+\midrule
+1 & \texttt{point} & \texttt{1} & $370444 / 3672$ & 101 \\
+2 & \texttt{twice} & \texttt{2} & $24473041 / 240001$ & 102 \\
+2 & \texttt{adjacent} & \texttt{11} & $23911858 / 240001$ & 100 \\
+2 & \texttt{double} & \texttt{10/01} & $72360 / 720$ & 101 \\
+3 & \texttt{triple} & \texttt{3} & $24642713 / 240001$ & 103 \\
+3 & \texttt{edge} & \texttt{12} & $179008 / 1792$ & 100 \\
+3 & \texttt{separate} & \texttt{10/02} & $6512 / 64$ & 102 \\
+3 & \texttt{star} (labelled) & \texttt{111} & $100000000 / 1000001$ & 100 \\
+3 & \texttt{corner} (labelled) & \texttt{11/10} & $100535871 / 1000001$ & 101 \\
+3 & \texttt{fork} & \texttt{110/001} & $23810480 / 240001$ & 100 \\
+3 & \texttt{matching} & \texttt{100/010/001} & $45521 / 452$ & 101 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every class achieves a ceiling lower bound of at least $100$ gates, so any order-20 Hadamard circuit with $g \le 99$ gates requires $E \ge 4$ cancellation pairs (at least $400 + 2 \cdot 4 = 408$ total expansion leaves). Across all $11$ classes, our verifier (\texttt{h20\_e3\_verifier.py}) replays $43$ gate-by-gate telescoping price traces on real circuits, including circuits with repeated non-leaf operands and tight zero-error traces attaining $45600 = 100 \times 456$ on \texttt{compact3}.
+
+\section{Full Two-Sided Butterfly Pairing Bounds for \texorpdfstring{$H_{28}$}{H28} and \texorpdfstring{$H_{36}$}{H36}}
+
+We now examine two concrete Hadamard matrices used in structured transforms: the Williamson-type Dao matrix $H_{28}$ and the Paley~II matrix $H_{36} = C_{18} \otimes F + I_{18} \otimes D$, where $C_{18}$ is the symmetric conference matrix modulo $17$, $F = \bigl(\begin{smallmatrix} 1 & 1 \\ 1 & -1 \end{smallmatrix}\bigr)$, and $D = \bigl(\begin{smallmatrix} 1 & -1 \\ -1 & -1 \end{smallmatrix}\bigr)$.
+
+Consider the \emph{full two-sided butterfly pairing} model: inputs are grouped into $n/2$ disjoint pairs, each paying $2$ gates for one sum-and-difference butterfly; outputs are reconstructed from $n/2$ disjoint output butterflies paying $n$ gates total; and the middle layer uses only the $n$ input-butterfly outputs with zero bypass and zero cancellation (every input-butterfly output appears at most once in each middle-output expansion).
+
+For any pair of input indices and any pair of output indices forming a $2 \times 2$ submatrix $B$, the induced middle submatrix is $W = F B F / 4$. If the product of the four entries of $B$ is $-1$, then $W$ has half-integer entries and cannot be realized by integer add/sub gates. Thus $B$ must have rank $1$, leaving exactly one nonzero $\pm 1$ entry in $W$. This rank-1 necessity drives complete backtracking enumeration of all valid pairings.
+
+Two independent programs enumerate all feasible pairings from scratch without sharing code:
+\begin{enumerate}
+  \item A C++17 row-first bitset DFS (\texttt{cpp/cut.cc}), which pairs rows and partitions columns by pairwise agreement parity.
+  \item A Python column-first parity DFS (\texttt{twin\_enum} in \texttt{pairing\_verifier.py}), validated on the $6 \times 6$ all-ones matrix ($15 \times 15 = 225$ matchings).
+\end{enumerate}
+Both enumerators agree identically on sorted output lists:
+\begin{itemize}
+  \item \textbf{Dao $H_{28}$}: $21$ feasible pairings ($21057$ C++ nodes, $8141$ Python nodes). Every feasible pairing belongs to the $7 \times 3$ reflection family (seven centers crossed with three fixed-point pairings). Hence every full two-sided butterfly circuit for Dao $H_{28}$ needs at least $178$ gates at unrestricted depth and at least $180$ gates at depth $5$.
+  \item \textbf{Paley~II $H_{36}$}: $2907$ feasible pairings ($232761$ C++ nodes, $48063$ Python nodes). Four explicit signed matrix symmetries (finite translation, inversion, nonsquare scaling by $3$, and intra-pair bit swap) together with matrix transposition generate a $3$-orbit spanning forest over all $2907$ pairings:
+  \begin{itemize}
+    \item Orbit of cut $295$ ($153$ pairings): splits into two independent blocks of sizes $16$ and $20$, giving $72 + 76 + 100 = 248$ gates.
+    \item Orbit of cut $0$ ($2448$ pairings): forms one connected $36$-block. Dual rectangle catalogs yield $1116$ valid shared-component candidates, and a cell-packing certificate totaling $1780$ at unit $16$ caps savings at $\lfloor 1780/16 \rfloor = 111$, giving $72 + (288 - 111) = 249$ gates.
+    \item Orbit of cut $8$ ($306$ pairings): splits into the same $16$-block as cut $295$ plus a distinct $20$-block. Dual rectangle catalogs yield $576$ candidates, and a cell-packing certificate totaling $6780$ at unit $113$ caps savings at $6780/113 = 60$, giving $72 + 76 + (160 - 60) = 248$ gates.
+  \end{itemize}
+\end{itemize}
+\begingroup\emergencystretch=3em\sloppy
+The Lean module \texttt{Packing.lean} verifies both candidate catalogs' payment inequalities, exact price sums, and packing bounds (\texttt{Packing.fullOK}, \texttt{Packing.otherOK}, \texttt{Packing.oneBlock}, \texttt{Packing.\allowbreak otherBlock}). Taking the minimum over all three orbits yields a lower bound of $248$ gates across all $2907$ full two-sided butterfly pairings of Paley~II $H_{36}$.\par\endgroup
+
+\paragraph{Explicit Constructive Baselines and Witnesses.}
+We bundle and verify $16$ explicit SLP witnesses ($8$ cancellation/reflection witnesses plus $8$ baseline circuits) by both forward integer evaluation and reverse path expansion. Tight zero-cancellation baselines attain:
+\begin{itemize}
+  \item Dao $H_{20}$ (forward and transpose): $100$ gates, depth $5$, $E = 0$.
+  \item Dao $H_{28}$: $178$ gates (depth $6$, cut $12$, split $28 + 122 + 28$) and $180$ gates (depth $5$, cut $12$, split $28 + 124 + 28$).
+  \item Paley~II $H_{36}$: $248$ gates (depth $6$, cut $295$, split $36 + 176 + 36$).
+\end{itemize}
+Additional witnesses realize $H_{20}$ with same-column ($104$ gates, $E = 2$), same-row ($104$ gates, $E = 2$), and single-cell cancellations ($102, 104, 106$ gates for $m = 1, 2, 3$), plus reflection-butterfly witnesses for $H_{28}$ ($48$ butterflies, $178$ gates) and $H_{36}$ ($64$ butterflies, $248$ gates). Bounded search found no strict gate-count improvement over $100$, $178$, $180$, or $248$. We make no runtime throughput claims.
+
+\section{Lean Inventory, Verification Boundaries, and Open Problems}\label{sec:boundaries}
+
+Table~\ref{tab:lean} inventories all $19$ pure-\texttt{Init} Lean~4.36.0 source files ($18$ library modules plus generated \texttt{ProofAudit.lean}), covering $247$ theorem declarations and $236$ \texttt{\#print axioms} checks. Every audited theorem depends only on subsets of $\{\texttt{Classical.choice}, \texttt{Quot.sound}, \texttt{propext}\}$. Comment-stripped static scans confirm zero forbidden tokens (\texttt{sorry}, \texttt{admit}, \texttt{axiom}, \texttt{native\_decide}, \texttt{unsafe}, \texttt{opaque}, \texttt{partial}, \texttt{extern}, \texttt{implemented\_by}, \texttt{run\_tac}, \texttt{run\_cmd}, \texttt{macro}, \texttt{elab}, \texttt{Mathlib}). All $19$ files pass sequential kernel replay via \texttt{leanchecker -v} under single-core \texttt{env -i} isolation.
+
+\begin{table}[t]
+\centering
+\caption{Complete inventory of all $19$ pure-\texttt{Init} Lean~4.36.0 files ($247$ theorems, $236$ \texttt{\#print axioms} checks). Every library module sets \texttt{autoImplicit false}.}
+\label{tab:lean}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrr>{\raggedright\arraybackslash}p{0.44\textwidth}@{}}
+\toprule
+File & Theorems & Axiom Checks & Elevated \texttt{set\_option} \\
+\midrule
+\texttt{Core.lean} & 66 & 0 & None \\
+\texttt{Transpose.lean} & 8 & 0 & None \\
+\texttt{H20Capacity.lean} & 6 & 0 & None \\
+\texttt{H20ScatteredPrices.lean} & 0 & 0 & None \\
+\texttt{H20Scattered.lean} & 17 & 0 & \texttt{maxRecDepth 4096}, \texttt{maxHeartbeats 800000} \\
+\texttt{H20SameColPrices.lean} & 0 & 0 & None \\
+\texttt{H20SameCol.lean} & 22 & 0 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 1600000} \\
+\texttt{H20SingleCellPrices.lean} & 0 & 0 & None \\
+\texttt{H20SingleCellTableA.lean} & 29 & 0 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 2400000} \\
+\texttt{H20SingleCellTableB.lean} & 22 & 0 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 2400000} \\
+\texttt{H20SingleCell.lean} & 16 & 0 & None \\
+\texttt{H20Unrestricted.lean} & 3 & 0 & None \\
+\texttt{H28Prices.lean} & 0 & 0 & None \\
+\texttt{H28Universal.lean} & 19 & 0 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 1600000} \\
+\texttt{H36Prices.lean} & 0 & 0 & None \\
+\texttt{H36Universal.lean} & 21 & 0 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 2400000} \\
+\texttt{ProofAudit.lean} & 0 & 229 & None (audits all $229$ end-to-end theorems) \\
+\texttt{Compact.lean} & 8 & 3 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 16000000} \\
+\texttt{Packing.lean} & 10 & 4 & \texttt{maxRecDepth 8192}, \texttt{maxHeartbeats 24000000} \\
+\midrule
+Total ($19$ files) & $247$ & $236$ & All axioms $\subseteq \{\texttt{Classical.choice}, \texttt{Quot.sound}, \texttt{propext}\}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begingroup\emergencystretch=3em\sloppy
+Table~\ref{tab:boundaries} separates machine-checked end-to-end theorems from modular certificates, paper reductions, and open problems. Thirty-seven destructive negative controls ($16$ in \texttt{e2e\_verifier.py}, $8$ in \texttt{h20\_e3\_verifier.py}, $5$ in \texttt{pairing\_verifier.py}, and $8$ Lean kernel mutations across \texttt{H20Unrestricted}, \texttt{H20SameCol}, \texttt{H20SingleCellTableB}, \texttt{H20SingleCell}, \texttt{H28Universal}, \texttt{H36Universal}, and \texttt{Compact}) verify clean rejection of invalid bounds, tampered price entries, broken matchings, incomplete domains, and forged circuits.\par\endgroup
+
+\begin{table}[t]
+\centering
+\caption{Verification trust boundaries and remaining open problems.}
+\label{tab:boundaries}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.44\textwidth}>{\raggedright\arraybackslash}p{0.50\textwidth}@{}}
+\toprule
+Claim or Component & Verification Status \\
+\midrule
+\texttt{transposeProgram}; $H_{20}$ ($E \le 2 \implies g \ge 100$, $g \le 99 \implies E \ge 3$); single-cell $H_{20}$ ($m \ge 1 \implies g \ge 101$); $H_{28}$ ($E \le 1 \implies g \ge 157$); $H_{36}$ ($E \le 1 \implies g \ge 213$) & End-to-end pure-\texttt{Init} Lean~4.36.0 from raw \texttt{Built v g} + \texttt{leanchecker -v} + exact Python replay \\
+$H_{20}$ scattered ledger ($E \le 3 \implies g \ge 100$) and Paley~II $H_{36}$ packing bounds (cut $0 \ge 249$, cut $8 \ge 248$) & Modular Lean~4.36.0 (\texttt{Compact.lean}, \texttt{Packing.lean}) + \texttt{leanchecker -v}; circuit-to-ledger reduction on paper and in Python \\
+$H_{20}$ all $11$ cancellation classes through $E \le 3 \implies g \ge 100$ & Paper reduction + exact integer dual certificates + $43$ telescoping circuit traces (not end-to-end Lean) \\
+Full two-sided butterfly pairing enumeration ($21$ for $H_{28}$, $2907$ for $H_{36}$), symmetry transport, and block-16 identity & Dual C++17 and Python complete enumeration + spanning forest + dual rectangle catalogs \\
+$16$ explicit SLP witnesses ($100, 178, 180, 248$ and cancellation circuits) & Forward integer execution + reverse path expansion (no throughput benchmark) \\
+Arbitrary-cancellation $H_{20}$ optimality ($E \ge 4$); strict upper-bound improvements; topology-free gaps $157 \to 178$ and $213 \to 248$ & \textbf{OPEN} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Open Problems.}
+Three questions remain open. First, decide whether any order-20 Hadamard matrix admits a binary add/sub SLP with $g \le 99$ gates and $E \ge 4$ cancellation pairs (closing the general optimality gap beyond $E \le 3$ and single-cell $m \ge 1$). Second, lift the $11$-class $E \le 3$ reduction and the full two-sided butterfly pairing argument into end-to-end raw-circuit Lean theorems. Third, close the gap between the topology-free universal bounds ($157$ for $H_{28}$ and $213$ for $H_{36}$ at $E \le 1$) and the best known constructions ($178$ and $248$), or find strictly smaller circuits using cancellations or cross-layer bypasses.
+
+\begin{thebibliography}{99}
+
+\bibitem{sylvester1867}
+J.~J. Sylvester,
+\emph{Thoughts on inverse orthogonal matrices, simultaneous sign-successions, and tessellated pavements in two or more colours},
+Philosophical Magazine, 34, pp.~461--475, 1867.
+doi:\texttt{10.1080/14786446708639914}.
+
+\bibitem{paley1933}
+R.~E.~A.~C. Paley,
+\emph{On Orthogonal Matrices},
+Journal of Mathematics and Physics, 12, pp.~311--320, 1933.
+doi:\texttt{10.1002/sapm1933121311}.
+
+\bibitem{williamson1944}
+J.~Williamson,
+\emph{Hadamard's determinant theorem and the sum of four squares},
+Duke Mathematical Journal, 11, pp.~65--81, 1944.
+doi:\texttt{10.1215/S0012-7094-44-01108-7}.
+
+\bibitem{hedayat1978}
+A.~Hedayat and W.~D. Wallis,
+\emph{Hadamard Matrices and Their Applications},
+The Annals of Statistics, 6, pp.~1184--1238, 1978.
+doi:\texttt{10.1214/aos/1176344370}.
+
+\bibitem{horadam2007}
+K.~J. Horadam,
+\emph{Hadamard Matrices and Their Applications},
+Princeton University Press, 2007.
+doi:\texttt{10.1515/9781400842902}.
+
+\bibitem{carl1971}
+J.~W. Carl,
+\emph{Comment on ``An Algorithm for a Fast Hadamard Matrix Transform of Order Twelve''},
+IEEE Transactions on Computers, C-20, pp.~587--588, 1971.
+doi:\texttt{10.1109/T-C.1971.223303}.
+
+\bibitem{webb1971}
+J.~A. Webb and J.~D. Kennedy,
+\emph{Some Comments on the Fast Hadamard Transform of Order Twelve},
+IEEE Transactions on Computers, C-20, pp.~588--590, 1971.
+doi:\texttt{10.1109/T-C.1971.223305}.
+
+\bibitem{fino1976}
+B.~J. Fino and V.~R. Algazi,
+\emph{Unified Matrix Treatment of the Fast Walsh-Hadamard Transform},
+IEEE Transactions on Computers, C-25, pp.~1142--1146, 1976.
+doi:\texttt{10.1109/tc.1976.1674569}.
+
+\bibitem{morgenstern1973}
+J.~Morgenstern,
+\emph{Note on a Lower Bound on the Linear Complexity of the Fast Fourier Transform},
+Journal of the ACM, 20, pp.~305--306, 1973.
+doi:\texttt{10.1145/321752.321761}.
+
+\bibitem{valiant1977}
+L.~G. Valiant,
+\emph{Graph-theoretic arguments in low-level complexity},
+Lecture Notes in Computer Science, pp.~162--176, Springer, 1977.
+doi:\texttt{10.1007/3-540-08353-7\_135}.
+
+\bibitem{burgisser1997}
+P.~B\"urgisser, M.~Clausen, and M.~A. Shokrollahi,
+\emph{Algebraic Complexity Theory},
+Grundlehren der mathematischen Wissenschaften, Springer, 1997.
+doi:\texttt{10.1007/978-3-662-03338-8}.
+
+\bibitem{paar1997}
+C.~Paar,
+\emph{Optimized arithmetic for Reed-Solomon encoders},
+Proceedings of IEEE International Symposium on Information Theory, p.~250, 1997.
+doi:\texttt{10.1109/isit.1997.613165}.
+
+\bibitem{demoura2021lean4}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean 4 Theorem Prover and Programming Language},
+Lecture Notes in Computer Science, pp.~625--635, Springer, 2021.
+doi:\texttt{10.1007/978-3-030-79876-5\_37}.
+
+\bibitem{dao2022monarch}
+T.~Dao, B.~Chen, N.~Sohoni, A.~Desai, et al.,
+\emph{Monarch: Expressive Structured Matrices for Efficient and Accurate Training},
+arXiv:2204.00595, 2022.
+
+\bibitem{alman2022wht}
+J.~Alman and K.~Rao,
+\emph{Faster Walsh-Hadamard and Discrete Fourier Transforms From Matrix Non-Rigidity},
+arXiv:2211.06459, 2022.
+
+\bibitem{tseng2024quip}
+A.~Tseng, J.~Chee, Q.~Sun, V.~Kuleshov, et al.,
+\emph{QuIP\#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks},
+arXiv:2402.04396, 2024.
+
+\bibitem{ashkboos2024quarot}
+S.~Ashkboos, A.~Mohtashami, M.~L. Croci, B.~Li, et al.,
+\emph{QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs},
+arXiv:2404.00456, 2024.
+
+\bibitem{agarwal2024hadacore}
+K.~Agarwal, R.~Astra, A.~Hoque, M.~Srivatsa, et al.,
+\emph{HadaCore: Tensor Core Accelerated Hadamard Transform Kernel},
+arXiv:2412.08832, 2024.
+
+\bibitem{xu2025butterflyquant}
+B.~Xu, Z.~Dong, O.~Elachqar, and Y.~Shang,
+\emph{ButterflyQuant: Ultra-low-bit LLM Quantization through Learnable Orthogonal Butterfly Transforms},
+arXiv:2509.09679, 2025.
+
+\end{thebibliography}
+
+\end{document}
