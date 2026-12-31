@@ -1,0 +1,5 @@
+name = "sprint"
+version = "1.0.0"
+defaultTargets = ["Bound"]
+[[lean_lib]]
+name = "Bound"
